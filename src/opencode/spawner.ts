@@ -95,6 +95,28 @@ export class OpenCodeSpawner {
     return false;
   }
 
+  private async executeOpenCodePrompt(prompt: string, directory: string): Promise<string> {
+    const opencodeClient = client.getClient();
+
+    const sessionCreateResult = await opencodeClient.session.create({
+      query: { directory }
+    });
+
+    const sessionId = sessionCreateResult.data?.id;
+    if (!sessionId) {
+      throw new Error('Failed to create session - no session ID returned');
+    }
+
+    await opencodeClient.session.prompt({
+      path: { id: sessionId },
+      body: {
+        parts: [{ type: 'text', text: prompt }]
+      }
+    });
+
+    return sessionId;
+  }
+
   async spawnIssueExecution(
     context: OpenCodePromptContext,
     options: SpawnOptions = {}
@@ -141,21 +163,9 @@ export class OpenCodeSpawner {
         this.log(`Selected provider: ${providerSelection.provider.name}`, 'info');
 
         const prompt = promptBuilder.buildIssueExecutionPrompt(context);
-        const formattedPrompt = this.formatPromptForProvider(prompt, providerSelection.provider.type);
+        const directory = context.repository.repositoryPath;
 
-        let sessionId: string;
-        const apiKey = providerSelection.provider.accessToken || options.apiKey || client.getApiKey();
-
-        if (!apiKey) {
-          throw new Error(`No access token for provider: ${providerSelection.provider.type}`);
-        }
-
-        const session = await client.getClient().promptAsync(formattedPrompt, {
-          apiKey,
-          block: false
-        });
-
-        sessionId = session.sessionId;
+        const sessionId = await this.executeOpenCodePrompt(prompt, directory);
 
         if (options.onProgress) {
           options.onProgress('started', { sessionId, provider: providerSelection.provider.type });
@@ -217,49 +227,105 @@ export class OpenCodeSpawner {
     context: string,
     options: SpawnOptions = {}
   ): Promise<SpawnResult> {
-    const opencodeClient = client.getClient();
-    const prompt = promptBuilder.buildQuickActionPrompt(action, context);
+    this.log(`Starting quick action with ${options.provider ? 'requested provider: ' + options.provider : 'auto-selection'}`, 'info');
 
-    let sessionId: string;
+    let attempts = 0;
+    const maxAttempts = options.maxRetries ?? 3;
 
-    try {
-      const session = await opencodeClient.promptAsync(prompt, {
-        apiKey: options.apiKey || client.getApiKey(),
-        block: false
-      });
+    while (attempts < maxAttempts) {
+      attempts++;
 
-      sessionId = session.sessionId;
+      try {
+        const availableProviders = this.providerRouter.getEnabledProviders();
 
-      if (options.onProgress) {
-        options.onProgress('started', { sessionId });
-      }
+        if (availableProviders.length === 0) {
+          throw new Error('No enabled providers available');
+        }
 
-      const status = await pollSessionStatus(
-        sessionId,
-        (status) => {
-          if (options.onProgress) {
-            options.onProgress(status.status as any, status);
+        let targetProviderType = options.provider;
+        let providerSelection: ProviderSelection | null = null;
+
+        if (targetProviderType) {
+          const requestedProvider = availableProviders.find(p => p.type === targetProviderType);
+          if (!requestedProvider) {
+            this.log(`Requested provider ${targetProviderType} not found, falling back to auto-selection`, 'warn');
+            targetProviderType = undefined;
+          } else {
+            const breaker = this.circuitBreakers.get(requestedProvider.type);
+            if (breaker?.allowRequest()) {
+              providerSelection = { provider: requestedProvider, status: { provider: requestedProvider.type, healthy: true } };
+            } else {
+              this.log(`Requested provider ${targetProviderType} circuit breaker is open, falling back to auto-selection`, 'warn');
+              targetProviderType = undefined;
+            }
           }
-        },
-        600
-      );
+        }
 
-      return {
-        sessionId,
-        status: status.status,
-        output: status.output,
-        error: status.error
-      };
+        if (!targetProviderType || !providerSelection) {
+          providerSelection = await this.providerRouter.selectProvider();
+          targetProviderType = providerSelection.provider.type;
+        }
 
-    } catch (error: any) {
-      if (error.response?.data?.error) {
-        throw new Error(`OpenCode API error: ${error.response.data.error}`);
+        this.log(`Selected provider: ${providerSelection.provider.name}`, 'info');
+
+        const prompt = promptBuilder.buildQuickActionPrompt(action, context);
+        const directory = (options as any).directory || process.cwd();
+
+        const sessionId = await this.executeOpenCodePrompt(prompt, directory);
+
+        if (options.onProgress) {
+          options.onProgress('started', { sessionId, provider: providerSelection.provider.type });
+        }
+
+        const status = await pollSessionStatus(
+          sessionId,
+          (status) => {
+            if (options.onProgress) {
+              options.onProgress(status.status as any, status);
+            }
+          },
+          600
+        );
+
+        this.circuitBreakers.get(targetProviderType!)?.recordSuccess();
+        this.log(`Success with provider: ${providerSelection.provider.name}`, 'info');
+
+        return {
+          sessionId,
+          status: status.status,
+          output: status.output,
+          error: status.error,
+          providerUsed: providerSelection.provider.type,
+          attemptNumber: attempts,
+          totalRetries: attempts - 1
+        };
+
+      } catch (error: any) {
+        const isRateLimit = this.isRateLimitError(error);
+
+        if (isRateLimit) {
+          this.log(`Attempt ${attempts} failed due to rate limit, will try next provider`, 'warn');
+        } else {
+          this.log(`Attempt ${attempts} failed: ${error}`, 'error');
+        }
+
+        if (attempts >= maxAttempts) {
+          this.log(`Max attempts (${maxAttempts}) reached, giving up`, 'error');
+          if (error.response?.data?.error) {
+            throw new Error(`OpenCode API error: ${error.response.data.error}`);
+          }
+          if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT') {
+            throw new Error('Failed to connect to OpenCode service');
+          }
+          throw error;
+        }
+
+        await this.providerRouter.forceHealthRefresh();
+        await new Promise(resolve => setTimeout(resolve, 1000 * attempts));
       }
-      if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT') {
-        throw new Error('Failed to connect to OpenCode service');
-      }
-      throw error;
     }
+
+    throw new Error('No providers available');
   }
 
   fireAndForget(
@@ -274,6 +340,20 @@ export class OpenCodeSpawner {
     }).catch(error => {
       console.error(`[OpenCode] Fire-and-forget failed:`, error.message);
     });
+  }
+
+  getCircuitBreakerStates(): Record<string, any> {
+    const states: Record<string, any> = {};
+    for (const [type, breaker] of this.circuitBreakers) {
+      states[type] = breaker.getState();
+    }
+    return states;
+  }
+
+  async refreshProviders(): Promise<void> {
+    await this.providerRouter.reloadProviders();
+    this.initializeCircuitBreakers();
+    this.log('Providers and circuit breakers refreshed', 'info');
   }
 }
 

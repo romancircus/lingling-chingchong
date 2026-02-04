@@ -14,19 +14,6 @@ export class OpenCodeClient {
   getClient(): OpencodeClient {
     return this.client;
   }
-  private client: OpencodeClient;
-
-  constructor() {
-    const apiKey = process.env.OPENCODE_API_KEY;
-    if (!apiKey) {
-      throw new Error('OPENCODE_API_KEY environment variable required');
-    }
-    this.client = createOpencodeClient();
-  }
-
-  getClient(): OpencodeClient {
-    return this.client;
-  }
 
   getApiKey(): string {
     const apiKey = process.env.OPENCODE_API_KEY;
@@ -45,4 +32,4 @@ export class OpenCodeClient {
   }
 }
 
-export const client = new OpenCodeClientWrapper();
+export const client = new OpenCodeClient();

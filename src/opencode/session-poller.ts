@@ -1,4 +1,4 @@
-interface SessionStatus {
+export interface SessionStatus {
   status: 'queued' | 'started' | 'in_progress' | 'done' | 'error';
   output?: any;
   error?: string;
@@ -15,12 +15,26 @@ export async function pollSessionStatus(
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      const session = await opencodeClient.getSession(sessionId);
-      const status: SessionStatus = {
-        status: session.status as any,
-        output: session.output,
-        error: session.error
-      };
+      const statusResult = await opencodeClient.session.status({});
+      const sessionStatusMap = statusResult.data;
+
+      let status: SessionStatus;
+
+      if (sessionStatusMap && sessionStatusMap[sessionId]) {
+        const sessionStatus = sessionStatusMap[sessionId];
+
+        if (sessionStatus.type === 'idle') {
+          status = { status: 'done' };
+        } else if (sessionStatus.type === 'retry') {
+          status = { status: 'in_progress' };
+        } else if (sessionStatus.type === 'busy') {
+          status = { status: 'in_progress' };
+        } else {
+          status = { status: 'in_progress' };
+        }
+      } else {
+        status = { status: 'done' };
+      }
 
       if (onProgress) {
         onProgress(status);
