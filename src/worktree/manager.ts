@@ -12,6 +12,7 @@ export interface WorktreeConfig {
 export interface WorktreeResult {
   worktreePath: string;
   branchName: string;
+  repositoryPath: string;
   success: boolean;
 }
 
@@ -22,10 +23,19 @@ export class WorktreeManager {
     const { repositoryPath, worktreeDir, branchName, baseBranch } = config;
 
     try {
-      const resolvedRepoDir = dirname(repositoryPath);
+      if (!existsSync(repositoryPath)) {
+        console.error(`[WorktreeManager] Repository path does not exist: ${repositoryPath}`);
+        return {
+          worktreePath: worktreeDir,
+          branchName,
+          repositoryPath,
+          success: false
+        };
+      }
 
-      if (!existsSync(resolvedRepoDir)) {
-        mkdirSync(resolvedRepoDir, { recursive: true });
+      const worktreeParentDir = dirname(worktreeDir);
+      if (!existsSync(worktreeParentDir)) {
+        mkdirSync(worktreeParentDir, { recursive: true });
       }
 
       const args = [
@@ -41,7 +51,7 @@ export class WorktreeManager {
       }
 
       execSync(`git ${args.join(' ')}`, {
-        cwd: resolvedRepoDir,
+        cwd: repositoryPath,
         stdio: 'pipe'
       });
 
@@ -50,6 +60,7 @@ export class WorktreeManager {
       const result: WorktreeResult = {
         worktreePath: worktreeDir,
         branchName,
+        repositoryPath,
         success: true
       };
 
@@ -61,26 +72,27 @@ export class WorktreeManager {
       return {
         worktreePath: worktreeDir,
         branchName,
+        repositoryPath,
         success: false
       };
     }
   }
 
-  removeWorktree(worktreeDir: string, branchName: string): boolean {
+  removeWorktree(worktreeResult: WorktreeResult): boolean {
     try {
-      execSync(`git worktree remove ${worktreeDir}`, {
-        cwd: dirname(worktreeDir),
+      execSync(`git worktree remove ${worktreeResult.worktreePath}`, {
+        cwd: worktreeResult.repositoryPath,
         stdio: 'pipe'
       });
 
-      execSync(`git branch -D ${branchName}`, {
-        cwd: dirname(worktreeDir),
+      execSync(`git branch -D ${worktreeResult.branchName}`, {
+        cwd: worktreeResult.repositoryPath,
         stdio: 'pipe'
       });
 
-      this.activeWorktrees.delete(branchName);
+      this.activeWorktrees.delete(worktreeResult.branchName);
 
-      console.log(`[WorktreeManager] Removed worktree at ${worktreeDir}`);
+      console.log(`[WorktreeManager] Removed worktree at ${worktreeResult.worktreePath}`);
       return true;
     } catch (error) {
       console.error(`[WorktreeManager] Failed to remove worktree:`, error);
@@ -108,7 +120,7 @@ export class WorktreeManager {
     let removed = 0;
 
     Array.from(this.activeWorktrees.entries()).forEach(([branchName, worktree]) => {
-      if (this.removeWorktree(worktree.worktreePath, branchName)) {
+      if (this.removeWorktree(worktree)) {
         removed++;
       }
     });
