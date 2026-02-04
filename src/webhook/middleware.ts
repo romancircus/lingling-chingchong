@@ -1,4 +1,4 @@
-import { Request, Response, NextFunction } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 
 export function verifyLinearSignature(req: Request, res: Response, next: NextFunction): Response | void {
