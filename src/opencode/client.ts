@@ -1,17 +1,30 @@
-import { OpenCode } from '@opencode-ai/sdk';
+import { createOpencodeClient, type OpencodeClient } from '@opencode-ai/sdk';
 
 export class OpenCodeClient {
-  private client: OpenCode;
+  private client: OpencodeClient;
 
   constructor() {
     const apiKey = process.env.OPENCODE_API_KEY;
     if (!apiKey) {
       throw new Error('OPENCODE_API_KEY environment variable required');
     }
-    this.client = new OpenCode({ apiKey });
+    this.client = createOpencodeClient();
   }
 
-  getClient(): OpenCode {
+  getClient(): OpencodeClient {
+    return this.client;
+  }
+  private client: OpencodeClient;
+
+  constructor() {
+    const apiKey = process.env.OPENCODE_API_KEY;
+    if (!apiKey) {
+      throw new Error('OPENCODE_API_KEY environment variable required');
+    }
+    this.client = createOpencodeClient();
+  }
+
+  getClient(): OpencodeClient {
     return this.client;
   }
 
@@ -32,4 +45,4 @@ export class OpenCodeClient {
   }
 }
 
-export const client = new OpenCodeClient();
+export const client = new OpenCodeClientWrapper();
