@@ -64,3 +64,28 @@ export class ProviderError extends Error {
     this.name = 'ProviderError';
   }
 }
+
+export interface WorktreeConfig {
+  repositoryPath: string;
+  worktreeDir: string;
+  branchName: string;
+  baseBranch?: string;
+}
+
+export interface WorktreeResult {
+  worktreePath: string;
+  branchName: string;
+  success: boolean;
+}
+
+export interface SymlinkConfig {
+  worktreeDir: string;
+  symlinkName: string;
+  targetPath: string;
+}
+
+export interface SymlinkResult {
+  symlinkPath: string;
+  success: boolean;
+  error?: string;
+}

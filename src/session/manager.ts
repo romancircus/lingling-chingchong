@@ -63,7 +63,7 @@ export class SessionManager {
     await this.saveSession(session);
   }
 
-  private async completeSession(
+  async completeSession(
     sessionId: string,
     reason: CompletionReason,
     commitSha?: string
@@ -73,14 +73,13 @@ export class SessionManager {
       throw new SessionError(`Session ${sessionId} not found`, sessionId);
     }
 
+    const verifiedCommitSha = commitSha || await this.verifyGitCommit(session.worktreePath);
+
     session.state = SessionState.DONE;
     session.completionReason = reason;
     session.completedAt = new Date();
     session.updatedAt = new Date();
-
-    if (commitSha) {
-      session.commitSha = commitSha;
-    }
+    session.commitSha = verifiedCommitSha;
 
     await this.saveSession(session);
   }

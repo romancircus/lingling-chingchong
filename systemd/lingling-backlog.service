@@ -1,0 +1,18 @@
+[Unit]
+Description=Backlog Processor - Session recovery queue runner
+After=network.target
+
+[Service]
+Type=oneshot
+User=romancircus
+Group=romancircus
+ExecStart=/home/romancircus/Applications/lingling-chingchong/scripts/backlog-processor.sh
+Nice=10
+IOSchedulingClass=idle
+IOSchedulingPriority=7
+StandardOutput=syslog
+StandardError=syslog
+SyslogIdentifier=lingling-backlog
+
+[Install]
+WantedBy=multi-user.target

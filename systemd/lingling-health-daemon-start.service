@@ -1,9 +1,0 @@
-[Unit]
-Description=Run lingling-chingchong health daemon startup
-
-[Service]
-Type=oneshot
-ExecStart=/home/romancircus/Applications/lingling-chingchong/scripts/health-daemon.sh
-
-[Install]
-WantedBy=multi-user.target
