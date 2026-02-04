@@ -1,0 +1,14 @@
+[Unit]
+Description=lingling-chingchong Provider Health Daemon
+After=network.target
+
+[Service]
+Type=simple
+User=romancircus
+WorkingDirectory=/home/romancircus/Applications/lingling-chingchong
+ExecStart=/home/romancircus/Applications/lingling-chingchong/scripts/health-daemon.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
